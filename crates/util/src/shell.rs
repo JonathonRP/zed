@@ -1,8 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, fmt, path::Path};
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+use std::path::PathBuf;
 #[cfg(windows)]
-use std::{path::PathBuf, sync::LazyLock};
+use std::sync::LazyLock;
 
 /// Shell configuration to open the terminal with.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, JsonSchema, Hash)]
@@ -167,12 +169,204 @@ fn windows_file_version(path: &Path) -> Option<[u16; 4]> {
     ])
 }
 
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+fn is_windows_apps_path(path: &Path) -> bool {
+    path.to_string_lossy()
+        .split(['\\', '/'])
+        .any(|component| component.eq_ignore_ascii_case("WindowsApps"))
+}
+
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+fn is_usable_windows_shell_executable(path: &Path) -> bool {
+    // Avoid WindowsApps MSIX execution aliases, which can fail to launch with
+    // os error 1920 and are incompatible with AppContainer sandboxing.
+    !is_windows_apps_path(path) && path.is_file()
+}
+
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+fn find_pwsh_in_program_files(program_files_root: &Path, find_preview: bool) -> Option<PathBuf> {
+    let install_base_directory = program_files_root.join("PowerShell");
+    install_base_directory
+        .read_dir()
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| matches!(entry.file_type(), Ok(file_type) if file_type.is_dir()))
+        .filter_map(|entry| {
+            let directory_name = entry.file_name();
+            let directory_name = directory_name.to_string_lossy();
+
+            let version = if find_preview {
+                let (version_prefix, suffix) = directory_name.split_once('-')?;
+                if suffix != "preview" {
+                    return None;
+                }
+                version_prefix.parse::<u32>().ok()?
+            } else {
+                directory_name.parse::<u32>().ok()?
+            };
+
+            let executable_path = entry.path().join("pwsh.exe");
+            is_usable_windows_shell_executable(&executable_path)
+                .then_some((version, executable_path))
+        })
+        .max_by_key(|(version, _)| *version)
+        .map(|(_, path)| path)
+}
+
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+#[derive(Default)]
+struct WindowsShellLookup {
+    primary_program_files: Option<PathBuf>,
+    alternate_program_files: Option<PathBuf>,
+    scoop_root: Option<PathBuf>,
+    user_profile: Option<PathBuf>,
+    system_root: Option<PathBuf>,
+    path_pwsh_candidates: Vec<PathBuf>,
+    path_powershell_candidates: Vec<PathBuf>,
+}
+
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+fn resolve_windows_powershell(lookup: &WindowsShellLookup) -> Option<PathBuf> {
+    if let Some(path) = lookup
+        .primary_program_files
+        .as_deref()
+        .and_then(|root| find_pwsh_in_program_files(root, false))
+    {
+        return Some(path);
+    }
+
+    if let Some(path) = lookup
+        .alternate_program_files
+        .as_deref()
+        .and_then(|root| find_pwsh_in_program_files(root, false))
+    {
+        return Some(path);
+    }
+
+    if let Some(path) = lookup
+        .primary_program_files
+        .as_deref()
+        .and_then(|root| find_pwsh_in_program_files(root, true))
+    {
+        return Some(path);
+    }
+
+    if let Some(path) = lookup
+        .alternate_program_files
+        .as_deref()
+        .and_then(|root| find_pwsh_in_program_files(root, true))
+    {
+        return Some(path);
+    }
+
+    let scoop_directory = lookup
+        .scoop_root
+        .clone()
+        .or_else(|| lookup.user_profile.as_ref().map(|home| home.join("scoop")));
+    if let Some(scoop_pwsh) = scoop_directory
+        .map(|directory| directory.join("shims").join("pwsh.exe"))
+        .filter(|path| is_usable_windows_shell_executable(path))
+    {
+        return Some(scoop_pwsh);
+    }
+
+    if let Some(dotnet_pwsh) = lookup
+        .user_profile
+        .as_ref()
+        .map(|home| home.join(".dotnet").join("tools").join("pwsh.exe"))
+        .filter(|path| is_usable_windows_shell_executable(path))
+    {
+        return Some(dotnet_pwsh);
+    }
+
+    if let Some(path_pwsh) = lookup
+        .path_pwsh_candidates
+        .iter()
+        .find(|path| is_usable_windows_shell_executable(path))
+    {
+        return Some(path_pwsh.clone());
+    }
+
+    if let Some(path_powershell) = lookup
+        .path_powershell_candidates
+        .iter()
+        .find(|path| is_usable_windows_shell_executable(path))
+    {
+        return Some(path_powershell.clone());
+    }
+
+    lookup
+        .system_root
+        .as_ref()
+        .map(|root| {
+            root.join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        })
+        .filter(|path| is_usable_windows_shell_executable(path))
+}
+
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+fn resolve_windows_system_shell(lookup: &WindowsShellLookup) -> String {
+    if let Some(powershell) = resolve_windows_powershell(lookup) {
+        let shell = powershell.to_string_lossy().trim().to_owned();
+        log::info!("Found powershell in: {shell}");
+        return shell;
+    }
+
+    log::warn!("PowerShell not found, falling back to `cmd`");
+    if let Some(system_root) = lookup.system_root.as_ref() {
+        return system_root
+            .join("System32")
+            .join("cmd.exe")
+            .to_string_lossy()
+            .into_owned();
+    }
+    r"C:\Windows\System32\cmd.exe".to_string()
+}
+
+#[cfg(windows)]
+fn collect_windows_shell_lookup() -> WindowsShellLookup {
+    #[cfg(target_pointer_width = "64")]
+    let alternate_program_files_variable = "ProgramFiles(x86)";
+    #[cfg(target_pointer_width = "32")]
+    let alternate_program_files_variable = "ProgramW6432";
+
+    let path_pwsh_candidates = which::which_all_global("pwsh.exe")
+        .map(|paths| paths.collect())
+        .unwrap_or_default();
+    let path_powershell_candidates = which::which_all_global("powershell.exe")
+        .map(|paths| paths.collect())
+        .unwrap_or_default();
+    let system_root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+
+    WindowsShellLookup {
+        primary_program_files: std::env::var_os("ProgramFiles").map(PathBuf::from),
+        alternate_program_files: std::env::var_os(alternate_program_files_variable)
+            .map(PathBuf::from),
+        scoop_root: std::env::var_os("SCOOP").map(PathBuf::from),
+        user_profile: std::env::var_os("USERPROFILE").map(PathBuf::from),
+        system_root: Some(system_root),
+        path_pwsh_candidates,
+        path_powershell_candidates,
+    }
+}
+
 pub fn get_windows_system_shell() -> String {
     #[cfg(windows)]
-    return gpui_util::get_windows_system_shell();
+    {
+        static WINDOWS_SYSTEM_SHELL: LazyLock<String> =
+            LazyLock::new(|| resolve_windows_system_shell(&collect_windows_shell_lookup()));
+        (*WINDOWS_SYSTEM_SHELL).clone()
+    }
 
     #[cfg(not(windows))]
-    return "cmd.exe".to_string();
+    {
+        "cmd.exe".to_string()
+    }
 }
 
 impl fmt::Display for ShellKind {
@@ -1394,5 +1588,153 @@ mod tests {
                 assert_eq!(shell_kind.to_shell_variable(input), input);
             }
         }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn test_is_windows_apps_path() {
+        for rejected_path in [
+            r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\pwsh.exe",
+            r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\Microsoft.PowerShell_8wekyb3d8bbwe\pwsh.exe",
+            r"c:/users/alice/appdata/local/microsoft/windowsapps/pwsh.exe",
+            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.5.0.0_x64__8wekyb3d8bbwe\pwsh.exe",
+        ] {
+            assert!(
+                is_windows_apps_path(Path::new(rejected_path)),
+                "expected WindowsApps path to be rejected: {rejected_path}"
+            );
+        }
+
+        for accepted_path in [
+            r"C:\Program Files\PowerShell\7\pwsh.exe",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            r"C:\Users\alice\MyWindowsApps\pwsh.exe",
+            r"C:\Windows\System32\cmd.exe",
+        ] {
+            assert!(
+                !is_windows_apps_path(Path::new(accepted_path)),
+                "expected non-WindowsApps path to be accepted: {accepted_path}"
+            );
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn test_resolve_windows_system_shell_skips_windows_apps_and_falls_back_to_powershell_5_1() {
+        let directory = tempfile::tempdir().unwrap();
+        let windows_apps_alias = directory
+            .path()
+            .join("Microsoft")
+            .join("WindowsApps")
+            .join("pwsh.exe");
+        let windows_apps_msix = directory
+            .path()
+            .join("Microsoft")
+            .join("WindowsApps")
+            .join("Microsoft.PowerShell_8wekyb3d8bbwe")
+            .join("pwsh.exe");
+        let windows_apps_powershell = directory
+            .path()
+            .join("Microsoft")
+            .join("windowsapps")
+            .join("powershell.exe");
+        let system_root = directory.path().join("Windows");
+        let powershell_5_1 = system_root
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        let cmd_executable = system_root.join("System32").join("cmd.exe");
+
+        for executable in [
+            &windows_apps_alias,
+            &windows_apps_msix,
+            &windows_apps_powershell,
+            &powershell_5_1,
+            &cmd_executable,
+        ] {
+            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            std::fs::write(executable, b"").unwrap();
+        }
+
+        let lookup = WindowsShellLookup {
+            system_root: Some(system_root),
+            path_pwsh_candidates: vec![windows_apps_alias, windows_apps_msix],
+            path_powershell_candidates: vec![windows_apps_powershell],
+            ..WindowsShellLookup::default()
+        };
+
+        assert_eq!(
+            resolve_windows_system_shell(&lookup),
+            powershell_5_1.to_string_lossy()
+        );
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn test_resolve_windows_system_shell_prefers_classic_pwsh_and_falls_back_to_cmd() {
+        let directory = tempfile::tempdir().unwrap();
+        let windows_apps_alias = directory
+            .path()
+            .join("Microsoft")
+            .join("WindowsApps")
+            .join("pwsh.exe");
+        let classic_path_pwsh = directory.path().join("tools").join("pwsh.exe");
+        let program_files = directory.path().join("ProgramFiles");
+        let program_files_pwsh = program_files.join("PowerShell").join("7").join("pwsh.exe");
+        let system_root = directory.path().join("Windows");
+        let cmd_executable = system_root.join("System32").join("cmd.exe");
+
+        for executable in [
+            &windows_apps_alias,
+            &classic_path_pwsh,
+            &program_files_pwsh,
+            &cmd_executable,
+        ] {
+            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            std::fs::write(executable, b"").unwrap();
+        }
+
+        let path_fallback_lookup = WindowsShellLookup {
+            system_root: Some(system_root.clone()),
+            path_pwsh_candidates: vec![windows_apps_alias.clone(), classic_path_pwsh.clone()],
+            ..WindowsShellLookup::default()
+        };
+        assert_eq!(
+            resolve_windows_system_shell(&path_fallback_lookup),
+            classic_path_pwsh.to_string_lossy()
+        );
+
+        let program_files_lookup = WindowsShellLookup {
+            primary_program_files: Some(program_files),
+            system_root: Some(system_root.clone()),
+            path_pwsh_candidates: vec![windows_apps_alias.clone(), classic_path_pwsh],
+            ..WindowsShellLookup::default()
+        };
+        assert_eq!(
+            resolve_windows_system_shell(&program_files_lookup),
+            program_files_pwsh.to_string_lossy()
+        );
+
+        let cmd_fallback_lookup = WindowsShellLookup {
+            system_root: Some(system_root),
+            path_pwsh_candidates: vec![windows_apps_alias],
+            ..WindowsShellLookup::default()
+        };
+        assert_eq!(
+            resolve_windows_system_shell(&cmd_fallback_lookup),
+            cmd_executable.to_string_lossy()
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_get_windows_system_shell_never_selects_windows_apps() {
+        let shell = get_windows_system_shell();
+        assert!(!shell.is_empty());
+        assert!(
+            !is_windows_apps_path(Path::new(&shell)),
+            "get_windows_system_shell returned a WindowsApps path: {shell}"
+        );
     }
 }
