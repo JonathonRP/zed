@@ -5373,6 +5373,7 @@ impl Project {
                     project_id: REMOTE_SERVER_PROJECT_ID,
                     path: abs_path.to_string_lossy().into_owned(),
                     canonicalize: false,
+                    check_binary: false,
                 });
             Some(cx.background_spawn(async move {
                 let response = request.await?;
