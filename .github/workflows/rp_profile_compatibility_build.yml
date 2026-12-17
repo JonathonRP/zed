@@ -359,7 +359,7 @@ jobs:
           echo "RP Linux remote server build elapsed: $((SECONDS - build_start))s"
           gzip_start=$SECONDS
           gzip --best --stdout \
-            target/x86_64-unknown-linux-musl/release/remote_server \
+            target/x86_64-unknown-linux-musl/release/remote-server \
             > "target/zed-rp-stable-${RP_VERSION}-remote-server-linux-x86_64.gz"
           echo "RP Linux remote server gzip elapsed: $((SECONDS - gzip_start))s"
 
