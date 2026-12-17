@@ -2,8 +2,8 @@ use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use collections::HashMap;
 use futures::StreamExt;
+use github_releases::latest_github_release;
 use gpui::{App, AsyncApp, Entity, Task};
-use http_client::github::latest_github_release;
 pub use language::*;
 use language::{
     LanguageName, LanguageToolchainStore, LspAdapterDelegate, LspInstaller,
@@ -128,10 +128,11 @@ impl LspInstaller for GoLspAdapter {
         version: Option<String>,
         container_dir: PathBuf,
         delegate: &Arc<dyn LspAdapterDelegate>,
-    ) -> impl Send + Future<Output = Result<LanguageServerBinary>> + use<> {
+        cx: AsyncApp,
+    ) -> impl Future<Output = Result<LanguageServerBinary>> + use<> {
         let delegate = delegate.clone();
 
-        async move {
+        cx.background_executor().spawn(async move {
             let go = delegate.which("go".as_ref()).await.unwrap_or("go".into());
             let go_version_output = util::command::new_command(&go)
                 .args(["version"])
@@ -195,13 +196,14 @@ impl LspInstaller for GoLspAdapter {
                 arguments: server_binary_arguments(),
                 env: None,
             })
-        }
+        })
     }
 
     async fn cached_server_binary(
         &self,
         container_dir: PathBuf,
         _: &dyn LspAdapterDelegate,
+        _: AsyncApp,
     ) -> Option<LanguageServerBinary> {
         get_cached_server_binary(&container_dir).await
     }

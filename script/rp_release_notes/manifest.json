@@ -23,6 +23,10 @@
     {
       "id": "upstream-stable-base",
       "file": "script/rp_release_notes/fragments/upstream-stable-base.md"
+    },
+    {
+      "id": "windows-shell-avoid-windowsapps",
+      "file": "script/rp_release_notes/fragments/windows-shell-avoid-windowsapps.md"
     }
   ]
 }

@@ -16,9 +16,8 @@ use collections::{BTreeMap, HashMap, HashSet};
 use extension::{
     BuildTaskTemplate, CodeLabel, Command, Completion, ContextServerConfiguration,
     DebugAdapterBinary, DebugRequest, DebugScenario, DebugTaskDefinition, Extension,
-    ExtensionHostProxy, KeyValueStoreDelegate, LibManifestEntry, ProjectDelegate, SlashCommand,
-    SlashCommandArgumentCompletion, SlashCommandOutput, StartDebuggingRequestArgumentsRequest,
-    Symbol, WorktreeDelegate,
+    ExtensionHostProxy, KeyValueStoreDelegate, LibManifestEntry, ProjectDelegate,
+    StartDebuggingRequestArgumentsRequest, Symbol, WorktreeDelegate,
 };
 use fs::{FakeFs, Fs, RealFs, RemoveOptions};
 use futures::{AsyncReadExt, FutureExt, StreamExt, io::BufReader};
@@ -32,7 +31,6 @@ use language::{
 };
 use language_extension::LspAccess;
 use lsp::LanguageServerName;
-use node_runtime::NodeRuntime;
 use parking_lot::Mutex;
 use project::{DEFAULT_COMPLETION_CONTEXT, Project};
 use release_channel::AppVersion;
@@ -52,6 +50,14 @@ use std::{
 use task::{SpawnInTerminal, ZedDebugConfig};
 use theme::ThemeRegistry;
 use util::{rel_path::rel_path_buf, test::TempTree};
+
+fn managed_resources(cx: &mut gpui::App) -> Entity<managed_resources::ManagedResourceStore> {
+    cx.new(|_| {
+        managed_resources::ManagedResourceStore::new(Default::default(), |_, _| {
+            gpui::Task::ready(managed_resources::ResourcePermission::Allowed)
+        })
+    })
+}
 
 #[cfg(test)]
 #[ctor::ctor(unsafe)]
@@ -594,7 +600,6 @@ async fn test_extension_store(cx: &mut TestAppContext) {
     theme_extension::init(proxy.clone(), theme_registry.clone(), cx.executor());
     let language_registry = Arc::new(LanguageRegistry::test(cx.executor()));
     language_extension::init(LspAccess::Noop, proxy.clone(), language_registry.clone());
-    let node_runtime = NodeRuntime::unavailable();
 
     let store = cx.new(|cx| {
         ExtensionStore::new(
@@ -605,7 +610,7 @@ async fn test_extension_store(cx: &mut TestAppContext) {
             http_client.clone(),
             http_client.clone(),
             None,
-            node_runtime.clone(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -709,7 +714,6 @@ async fn test_extension_store(cx: &mut TestAppContext) {
         },
     );
 
-    #[allow(clippy::let_underscore_future)]
     let _ = store.update(cx, |store, cx| store.reload(None, cx));
 
     cx.executor().advance_clock(RELOAD_DEBOUNCE_DURATION);
@@ -755,7 +759,7 @@ async fn test_extension_store(cx: &mut TestAppContext) {
             http_client.clone(),
             http_client.clone(),
             None,
-            node_runtime.clone(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -911,7 +915,6 @@ async fn test_extension_store_with_test_extension(cx: &mut TestAppContext) {
         proxy.clone(),
         language_registry.clone(),
     );
-    let node_runtime = NodeRuntime::unavailable();
 
     let (mut status_updates, _status_updates_subscription) =
         language_registry.language_server_binary_statuses();
@@ -1014,7 +1017,7 @@ async fn test_extension_store_with_test_extension(cx: &mut TestAppContext) {
             extension_client.clone(),
             builder_client,
             None,
-            node_runtime,
+            managed_resources(cx),
             cx,
         )
     });
@@ -1756,7 +1759,7 @@ path_suffixes = ["foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -1872,7 +1875,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -1947,7 +1950,7 @@ async fn test_headless_sync_extensions_reports_failed_load_as_missing_again(
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -2030,7 +2033,7 @@ async fn test_headless_sync_uninstall_failure_does_not_block_other_extensions(
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -2481,7 +2484,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -2598,7 +2601,7 @@ languages = ["languages/foo", "languages/bar"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -2699,7 +2702,7 @@ async fn test_headless_uninstall_restores_surviving_extensions_language_config(
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -2770,7 +2773,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -2907,7 +2910,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -3034,7 +3037,7 @@ async fn test_headless_dev_reload_replaces_registrations(cx: &mut TestAppContext
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -3152,7 +3155,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -3255,7 +3258,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -3338,7 +3341,7 @@ languages = ["languages/foo"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -3455,7 +3458,7 @@ async fn test_headless_failed_uninstall_is_retried_on_later_syncs(cx: &mut TestA
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             Arc::new(ExtensionHostProxy::new()),
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -3832,7 +3835,7 @@ languages = ["languages/shared"]
             FakeHttpClient::with_200_response(),
             PathBuf::from("/extensions"),
             proxy,
-            NodeRuntime::unavailable(),
+            managed_resources(cx),
             cx,
         )
     });
@@ -4195,7 +4198,6 @@ fn create_extension_store_with(
     cx: &mut TestAppContext,
 ) -> Entity<ExtensionStore> {
     let http_client = FakeHttpClient::with_200_response();
-    let node_runtime = NodeRuntime::unavailable();
 
     let store = cx.new(|cx| {
         ExtensionStore::new(
@@ -4206,7 +4208,7 @@ fn create_extension_store_with(
             http_client.clone(),
             http_client,
             None,
-            node_runtime,
+            managed_resources(cx),
             cx,
         )
     });
@@ -4361,23 +4363,6 @@ impl Extension for FakeExtension {
         _language_server_id: LanguageServerName,
         _symbols: Vec<Symbol>,
     ) -> anyhow::Result<Vec<Option<CodeLabel>>> {
-        anyhow::bail!("not supported by FakeExtension")
-    }
-
-    async fn complete_slash_command_argument(
-        &self,
-        _command: SlashCommand,
-        _arguments: Vec<String>,
-    ) -> anyhow::Result<Vec<SlashCommandArgumentCompletion>> {
-        anyhow::bail!("not supported by FakeExtension")
-    }
-
-    async fn run_slash_command(
-        &self,
-        _command: SlashCommand,
-        _arguments: Vec<String>,
-        _worktree: Option<Arc<dyn WorktreeDelegate>>,
-    ) -> anyhow::Result<SlashCommandOutput> {
         anyhow::bail!("not supported by FakeExtension")
     }
 
