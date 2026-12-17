@@ -4,6 +4,28 @@
 second GitHub account. RP stable releases instead separate merge, compatibility
 evidence, and publication into auditable owner actions.
 
+## Manual v1.33.0 product port
+
+The source foundation is official `v1.33.0` at
+`3b41dc26161f439597e42a189131869c46775d8c`. This port rebases the RP patch
+series onto that exact upstream stable commit and integrates it with the
+preceding `release/rp-stable` tip (`58bdd6bd42be6a51056be378028f9ebd1797d785`)
+as first parent so `HEAD^{tree}` matches the rebased source tree byte-for-byte.
+
+The ACP v2 adapter adopts upstream's `agent-client-protocol` `5.7.0` SDK APIs
+(`v2::schema`, `v2::SentRequest`, `v2::SessionSetup.response`, and direct
+`v2::schema::RequestId` handles) while preserving RP's native MCP setup
+registration, response ordering, cancellation, session-ownership boundaries,
+and Experimental Settings UI toggle. Document color inlay position and shape
+settings adopt upstream's unified `BufferColors.colors` representation.
+
+Windows system shell resolution (`crates/util/src/shell.rs`) is implemented
+directly in `zed` without selecting any `WindowsApps` executable (resolving
+non-WindowsApps PowerShell 7 -> non-WindowsApps `powershell.exe` on `PATH` ->
+`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` ->
+`%SystemRoot%\System32\cmd.exe`) so Copilot CLI / ACP external agents and
+terminals do not rely on broken MSIX `WindowsApps\pwsh.exe` aliases.
+
 ## Manual v1.27.0 product port
 
 The source foundation is official `v1.27.0` at

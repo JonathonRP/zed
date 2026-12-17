@@ -13,7 +13,7 @@
     "previous_upstream_version": "1.20.0"
   },
   "upstream_repository": "zed-industries/zed",
-  "upstream_tag": "v1.27.0",
-  "upstream_tag_commit": "c84af5b99cbc366d675064e52b23664a015b6e35",
-  "upstream_version": "1.27.0"
+  "upstream_tag": "v1.33.0",
+  "upstream_tag_commit": "3b41dc26161f439597e42a189131869c46775d8c",
+  "upstream_version": "1.33.0"
 }

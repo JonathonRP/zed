@@ -1,8 +1,9 @@
 use agent_client_protocol::{
     Agent, ConnectionTo, Dispatch, DynamicHandlerGuard, Error, HandleDispatchFrom, Handled,
-    NullRun, V2ConnectionTo,
+    NullRun,
     mcp_server::{McpOutcome, McpRequest, McpRequestContext, McpServer, McpService},
-    schema::v1::McpError,
+    v1::schema::McpError,
+    v2::ConnectionTo as V2ConnectionTo,
 };
 use futures::{
     FutureExt as _,
@@ -189,8 +190,9 @@ where
 mod tests {
     use super::*;
     use agent_client_protocol::{
-        Channel, Client, Responder, V2ConnectionTo,
-        schema::{ProtocolVersion, v2 as acp},
+        Channel, Client,
+        schema::ProtocolVersion,
+        v2::{ConnectionTo as V2ConnectionTo, Responder, SentRequest, schema as acp},
     };
     use futures::{
         StreamExt as _,
@@ -247,7 +249,7 @@ mod tests {
 
     async fn ordered_setup<Response: Send + 'static>(
         connection: &V2ConnectionTo<Agent>,
-        setup: impl FnOnce() -> Result<agent_client_protocol::SentRequest<Response>, Error>,
+        setup: impl FnOnce() -> Result<SentRequest<Response>, Error>,
     ) -> Result<Response, Error> {
         let registration = registration_guard(connection)?;
         let request = setup()?;
@@ -382,7 +384,12 @@ mod tests {
                             return Err(Error::request_cancelled().into());
                         }
                         if arguments.path == PathBuf::from("missing") {
-                            return Err(Error::resource_not_found(Some("missing".into())).into());
+                            return Err(Error::from(
+                                agent_client_protocol::v1::schema::Error::resource_not_found(Some(
+                                    "missing".into(),
+                                )),
+                            )
+                            .into());
                         }
                         if arguments.path == PathBuf::from("past-end") {
                             return Err(Error::invalid_params()
@@ -425,7 +432,7 @@ mod tests {
                     .await?;
                     ordered_setup(&connection, || {
                         Ok(connection
-                            .resume_session(opened.session().session_id().clone(), &cwd)
+                            .resume_session(opened.session.session_id().clone(), &cwd)
                             .with_mcp_server(server(read))?
                             .start_session())
                     })
