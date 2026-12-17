@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "repository": "JonathonRP/zed",
+  "release_merge_sha": "a6d0c08f45c5eb07e94816220e0eddcfce8e21ff",
+  "pull_request": {
+    "number": 39,
+    "head_sha": "1d0ce86678589dba50115af1e64df3c3fe8c2fe8"
+  },
+  "ordinary_compatibility": {
+    "workflow_path": ".github/workflows/rp_stable_sync.yml",
+    "workflow_blob_sha": "a3423fbb7d1e7aeaaff6be5ecc26d97cc6f8e181",
+    "job_name": "Validate RP stable compatibility",
+    "run_id": 49993320325,
+    "job_id": 154101935638
+  },
+  "copied_profile_attestation": {
+    "attested_by": "JonathonRP",
+    "result": "passed",
+    "scope": [
+      "copied_profile_runtime",
+      "wsl_remote_server_compatibility"
+    ],
+    "control_ref": "refs/heads/automation/rp-control",
+    "control_sha": "f89c6f0322318306619453b2db66700bbeeade85",
+    "workflow_path": ".github/workflows/rp_profile_compatibility_build.yml",
+    "workflow_blob_sha": "c247a9e1980c566a86bb82ab21e068e743f4ffb8",
+    "run_id": 49993325704,
+    "jobs": [
+      {
+        "id": 154101964418,
+        "name": "Verify source and generate RP metadata"
+      },
+      {
+        "id": 154102304093,
+        "name": "Build Linux x86_64 remote server"
+      },
+      {
+        "id": 154102304147,
+        "name": "Build unsigned Windows x86_64 client"
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 17096191277,
+        "name": "rp-profile-compatibility-windows-x86_64-1d0ce86678589dba50115af1e64df3c3fe8c2fe8",
+        "size_in_bytes": 336845565,
+        "digest": "sha256:1b2f6983404caca5b62b18f27a65e4d7f6a300663a53369836f5250920e79dfe"
+      },
+      {
+        "id": 17089500785,
+        "name": "rp-profile-compatibility-linux-x86_64-1d0ce86678589dba50115af1e64df3c3fe8c2fe8",
+        "size_in_bytes": 153532432,
+        "digest": "sha256:d6054934efa9d89620cbd1c6486d07cbccf7103181e984eb6292c7617120375b"
+      },
+      {
+        "id": 17087193979,
+        "name": "rp-profile-compatibility-metadata-1d0ce86678589dba50115af1e64df3c3fe8c2fe8",
+        "size_in_bytes": 1213,
+        "digest": "sha256:30652b8c105d406d88d3fa3801ab9062ee270cfbcb2e6955a49fd89a1987dc22"
+      }
+    ],
+    "metadata": {
+      "artifact_id": 17087193979,
+      "manifest_file": "rp-release-manifest.json",
+      "manifest_sha256": "4f8829f6cf8b8fcdd2f433b0bbf53cd6884a6fa18a66f29d14135cb51ae1b55d",
+      "release_notes_file": "release-notes.md",
+      "release_notes_sha256": "c4d30712eb176b5b7ceabfd62676d53d6ff5a0a83f299ceb8c86697f222280b6",
+      "source_sha": "1d0ce86678589dba50115af1e64df3c3fe8c2fe8",
+      "upstream_tag": "v1.33.0",
+      "upstream_tag_commit": "3b41dc26161f439597e42a189131869c46775d8c",
+      "upstream_version": "1.33.0"
+    }
+  }
+}
