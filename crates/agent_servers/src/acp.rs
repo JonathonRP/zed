@@ -1,5 +1,6 @@
 mod auth_status;
 mod debug_log;
+mod native_mcp;
 mod runtime;
 mod session_updates;
 mod terminal_updates;
@@ -1334,7 +1335,7 @@ fn set_acp_beta(enabled: bool, cx: &mut App) {
     assert_eq!(cx.has_flag::<AcpBetaFeatureFlag>(), enabled);
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod selection_tests {
     use super::*;
     use gpui::TestAppContext;
@@ -1446,9 +1447,10 @@ mod selection_tests {
             });
             let trace = directory.path().join("connections");
             std::fs::write(&trace, "").expect("clear trace");
-            let command = AgentServerCommand {
-                path: "/bin/sh".into(),
-                args: vec![
+            #[cfg(unix)]
+            let (path, args) = (
+                "/bin/sh".into(),
+                vec![
                     "-c".into(),
                     r#"
 printf 'start %s\n' "$$" >> "$ACP_SELECTION_TRACE"
@@ -1475,6 +1477,42 @@ done
 "#
                     .into(),
                 ],
+            );
+            #[cfg(windows)]
+            let (path, args) = (
+                "powershell.exe".into(),
+                vec![
+                    "-NoLogo".into(),
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-Command".into(),
+                    r#"
+$ErrorActionPreference = 'Stop'
+[IO.File]::AppendAllText($env:ACP_SELECTION_TRACE, "start $PID`n")
+while ($line = [Console]::In.ReadLine()) {
+    $request = ConvertFrom-Json -InputObject $line
+    if ($request.method -ne 'initialize') { continue }
+    $version = if ($request.params.protocolVersion -eq 2) { 2 } else { 1 }
+    [IO.File]::AppendAllText($env:ACP_SELECTION_TRACE, "initialize $version`n")
+    $response = if ($version -eq 2) {
+        $env:ACP_SELECTION_RESPONSE
+    } else {
+        $env:ACP_SELECTION_V1_RESPONSE
+    }
+    if ($response) {
+        $id = ConvertTo-Json -InputObject $request.id -Compress
+        [Console]::Out.WriteLine('{"jsonrpc":"2.0","id":' + $id + ',' + $response + '}')
+        [Console]::Out.Flush()
+    }
+    if ($version -eq 2 -and $env:ACP_SELECTION_EXIT -eq '1') { exit 7 }
+}
+"#
+                    .into(),
+                ],
+            );
+            let command = AgentServerCommand {
+                path,
+                args,
                 env: Some(HashMap::from_iter([
                     (
                         "ACP_SELECTION_TRACE".into(),
@@ -1629,6 +1667,7 @@ done
     }
 
     #[gpui::test]
+    #[cfg(unix)]
     #[cfg_attr(not(feature = "e2e"), ignore)]
     async fn claude_adapter_initialize_smoke(cx: &mut TestAppContext) {
         cx.update(|cx| {
