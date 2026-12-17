@@ -4,6 +4,7 @@ use action_log::ActionLog;
 use agent_client_protocol::{
     Agent, Error,
     mcp_server::{McpRequestContext, McpServer},
+    v1::schema as acp_v1,
     v2::schema as acp,
 };
 use collections::HashMap;
@@ -273,7 +274,9 @@ impl ForegroundWorkItem for ReadWork {
                 .read(cx)
                 .project_path_for_absolute_path(&arguments.path, cx)
                 .ok_or_else(|| {
-                    Error::resource_not_found(Some(arguments.path.display().to_string()))
+                    Error::from(acp_v1::Error::resource_not_found(Some(
+                        arguments.path.display().to_string(),
+                    )))
                 })?;
             let preflight = if project
                 .read(cx)
@@ -301,9 +304,9 @@ impl ForegroundWorkItem for ReadWork {
                 // already-open buffer may bypass the existing text-file preflight.
                 if let Some(preflight) = preflight {
                     if preflight.await.map_err(Error::from)?.is_none() {
-                        return Err(Error::resource_not_found(Some(
+                        return Err(Error::from(acp_v1::Error::resource_not_found(Some(
                             arguments.path.display().to_string(),
-                        )));
+                        ))));
                     }
                 }
                 let read = cx.update(|cx| {
@@ -318,7 +321,7 @@ impl ForegroundWorkItem for ReadWork {
                         )
                     }))
                 })?;
-                read.await
+                read.await.map_err(Error::from)
             });
             #[cfg(test)]
             let read = match blocked {

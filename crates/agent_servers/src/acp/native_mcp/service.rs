@@ -384,7 +384,12 @@ mod tests {
                             return Err(Error::request_cancelled().into());
                         }
                         if arguments.path == PathBuf::from("missing") {
-                            return Err(Error::resource_not_found(Some("missing".into())).into());
+                            return Err(Error::from(
+                                agent_client_protocol::v1::schema::Error::resource_not_found(Some(
+                                    "missing".into(),
+                                )),
+                            )
+                            .into());
                         }
                         if arguments.path == PathBuf::from("past-end") {
                             return Err(Error::invalid_params()
